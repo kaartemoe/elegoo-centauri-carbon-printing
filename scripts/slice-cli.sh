@@ -38,6 +38,8 @@ for p in "$SLICER" "$MACHINE_PATH" "$PROCESS_PATH" "$FILAMENT_PATH" "$MODEL"; do
 done
 
 mkdir -p "$OUTDIR"
+rm -f "$OUTDIR/plate_1.gcode"
+LOGFILE="$OUTDIR/elegoo-slicer.log"
 
 echo "Slicing $MODEL..."
 echo "  Printer family: $PRINTER_FAMILY"
@@ -52,7 +54,9 @@ echo "  Output: $OUTDIR/"
   --load-filaments "$FILAMENT_PATH" \
   --slice 1 \
   --outputdir "$OUTDIR" \
-  "$MODEL" 2>&1 | grep -E "Slicing result exported|error|Error|exit|Exporting G-code" || true
+  "$MODEL" >"$LOGFILE" 2>&1
+
+grep -E "Slicing result exported|error|Error|exit|Exporting G-code" "$LOGFILE" || true
 
 if [ -f "$OUTDIR/plate_1.gcode" ]; then
   if stat -f%z "$OUTDIR/plate_1.gcode" >/dev/null 2>&1; then

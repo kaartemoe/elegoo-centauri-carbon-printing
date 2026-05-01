@@ -29,6 +29,7 @@ import requests
 SUPPORTED_SUFFIXES = {".zip", ".stl", ".3mf", ".obj"}
 REJECTED_SUFFIXES = {".gcode", ".gc", ".bgcode", ".exe", ".dmg", ".pkg", ".app", ".sh", ".py", ".js"}
 DEFAULT_JOB_ROOT = Path("/tmp/elegoo-centauri-print")
+DEFAULT_MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
 UA = "Mozilla/5.0 (compatible; ElegooCentauriPrintHelper/1.0)"
 
 
@@ -72,11 +73,13 @@ def make_job_dir(source: str, root: Path) -> Path:
     return job_dir
 
 
-def validate_source_file(path: Path) -> None:
+def validate_source_file(path: Path, max_size: int = DEFAULT_MAX_DOWNLOAD_BYTES) -> None:
     if not path.is_file():
         raise RuntimeError(f"Not a file: {path}")
     if path.stat().st_size < 100:
         raise RuntimeError(f"File is suspiciously small: {path} ({path.stat().st_size} bytes)")
+    if path.stat().st_size > max_size:
+        raise RuntimeError(f"File exceeds size limit: {path} ({path.stat().st_size} > {max_size} bytes)")
     suffix = path.suffix.lower()
     if suffix in REJECTED_SUFFIXES:
         raise RuntimeError(f"Refusing rejected file type {suffix}: {path}")
@@ -86,9 +89,9 @@ def validate_source_file(path: Path) -> None:
         raise RuntimeError(f"File has .zip suffix but is not a valid ZIP: {path}")
 
 
-def copy_local_file(source: Path, job_dir: Path, notes: list[str]) -> Path:
+def copy_local_file(source: Path, job_dir: Path, notes: list[str], max_size: int) -> Path:
     source = source.expanduser().resolve()
-    validate_source_file(source)
+    validate_source_file(source, max_size=max_size)
     dest = job_dir / slugify(source.name, "model" + source.suffix.lower())
     shutil.copy2(source, dest)
     notes.append(f"copied local file {source}")
@@ -105,7 +108,7 @@ def safe_filename_from_response(resp: requests.Response, fallback: str) -> str:
     return slugify(path_name or fallback, fallback)
 
 
-def download_url(url: str, job_dir: Path, fallback_name: str, notes: list[str]) -> Path:
+def download_url(url: str, job_dir: Path, fallback_name: str, notes: list[str], max_size: int) -> Path:
     eprint(f"Downloading: {url}")
     resp = requests.get(url, headers={"User-Agent": UA, "Accept": "*/*"}, timeout=90, stream=True, allow_redirects=True)
     resp.raise_for_status()
@@ -115,11 +118,15 @@ def download_url(url: str, job_dir: Path, fallback_name: str, notes: list[str]) 
         if "zip" in ctype or "octet-stream" in ctype:
             name += ".zip"
     dest = job_dir / name
+    total = 0
     with dest.open("wb") as f:
         for chunk in resp.iter_content(1024 * 1024):
             if chunk:
+                total += len(chunk)
+                if total > max_size:
+                    raise RuntimeError(f"Download exceeds size limit ({max_size} bytes): {url}")
                 f.write(chunk)
-    validate_source_file(dest)
+    validate_source_file(dest, max_size=max_size)
     notes.append(f"downloaded {url}")
     return dest
 
@@ -144,14 +151,14 @@ def thingiverse_zip_url(source: str) -> str | None:
     return f"https://tv-zip.thingiverse.com/zip/{m.group(1)}"
 
 
-def resolve(source: str, job_root: Path) -> DownloadResult:
+def resolve(source: str, job_root: Path, max_size: int = DEFAULT_MAX_DOWNLOAD_BYTES) -> DownloadResult:
     job_dir = make_job_dir(source, job_root)
     notes: list[str] = []
     src_path = Path(source).expanduser()
     platform = platform_for(source)
 
     if src_path.exists():
-        downloaded = copy_local_file(src_path, job_dir, notes)
+        downloaded = copy_local_file(src_path, job_dir, notes, max_size=max_size)
         method = "local-copy"
     else:
         parsed = urllib.parse.urlparse(source)
@@ -160,10 +167,10 @@ def resolve(source: str, job_root: Path) -> DownloadResult:
 
         suffix = Path(parsed.path).suffix.lower()
         if suffix in SUPPORTED_SUFFIXES:
-            downloaded = download_url(source, job_dir, Path(parsed.path).name or "model" + suffix, notes)
+            downloaded = download_url(source, job_dir, Path(parsed.path).name or "model" + suffix, notes, max_size=max_size)
             method = "direct-url"
         elif platform == "thingiverse" and (zip_url := thingiverse_zip_url(source)):
-            downloaded = download_url(zip_url, job_dir, "thingiverse-model.zip", notes)
+            downloaded = download_url(zip_url, job_dir, "thingiverse-model.zip", notes, max_size=max_size)
             method = "thingiverse-zip"
         else:
             raise RuntimeError(
@@ -188,12 +195,13 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Download or locate a 3D model source file for Elegoo Centauri printing.")
     p.add_argument("source", help="Local file, direct model URL, or supported model-page URL")
     p.add_argument("--job-root", default=str(DEFAULT_JOB_ROOT), help="Directory for per-print job folders")
+    p.add_argument("--max-download-mb", type=int, default=500, help="Maximum local/downloaded source file size in MB")
     return p.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    result = resolve(args.source, Path(args.job_root).expanduser())
+    result = resolve(args.source, Path(args.job_root).expanduser(), max_size=args.max_download_mb * 1024 * 1024)
     meta_path = Path(result.job_dir) / "download-result.json"
     meta_path.write_text(json.dumps(asdict(result), indent=2), encoding="utf-8")
     print(json.dumps(asdict(result), indent=2))

@@ -30,6 +30,7 @@ scripts/ws-print.py              # upload G-code and send SDCP start-print comma
 Make scripts executable after copying them into a repository:
 
 ```bash
+python3 -m pip install -r requirements.txt
 chmod +x scripts/*.py scripts/*.sh
 ```
 
@@ -62,6 +63,9 @@ export FILAMENT_PRESET="Elegoo PLA @ECC.json"
 - Auto-orient models before slicing when possible. Prefer a stable large flat base and minimal/hidden supports.
 - Avoid aggressive printer probing. Embedded printer firmware can be fragile. Never use port scans or rapid repeated probes.
 - If a model-page link requires login or interactive download, ask the user for the downloaded ZIP/STL/3MF/OBJ and continue from the local file.
+- Real printing requires an explicit `--start`/`--yes` flag in the wrapper. Without it, the wrapper stops after slicing.
+- Use only on a trusted LAN and never expose printer HTTP/WebSocket ports to the public internet.
+- Confirm the printer bed is clear and supervise the first layer.
 
 ## Recommended Workflows
 
@@ -70,6 +74,12 @@ export FILAMENT_PRESET="Elegoo PLA @ECC.json"
 ```bash
 python3 scripts/print-from-link.py /path/to/model.stl
 python3 scripts/print-from-link.py /path/to/model.zip --preferred "main-part"
+```
+
+These commands are dry runs by default: they download/select/slice but do not upload or start the printer. Add `--start` only after confirming the bed, material, plate, and preset:
+
+```bash
+python3 scripts/print-from-link.py /path/to/model.stl --start
 ```
 
 ### Print from a direct downloadable URL
@@ -94,7 +104,8 @@ Expected wrapper behavior:
 4. If multiple printable files exist, stop and ask/choose with `--preferred`; do not guess.
 5. Slice locally with matching printer presets.
 6. Verify generated G-code does not contain unwanted calibration commands such as `BED_MESH_CALIBRATE`.
-7. Upload and start the print with the printer workflow.
+7. Stop after slicing unless `--start`/`--yes` is present.
+8. With `--start`, upload and start the print with the printer workflow.
 
 ## Link Handling
 
@@ -104,6 +115,7 @@ The included public downloader intentionally stays simple and safe:
 - Accepts direct downloadable `.zip`, `.stl`, `.3mf`, and `.obj` URLs.
 - Supports Thingiverse thing IDs through the public ZIP endpoint when available.
 - Does not automate browser sessions, scrape private APIs, bypass login pages, or reverse-engineer signed download URLs.
+- Enforces source download/local-file size limits. The wrapper also enforces ZIP uncompressed-size and file-count limits.
 
 For sites that require an interactive download flow, have the user download the model archive normally and provide the local file path.
 
@@ -142,12 +154,20 @@ grep -n "BED_MESH_CALIBRATE" /tmp/ecc-gcode/plate_1.gcode
 
 It should return no matches unless the user explicitly requested that calibration.
 
+This is a limited guard, not a complete G-code safety audit.
+
 ## Upload and Start Print
 
 Use the included helper:
 
 ```bash
 /usr/bin/python3 scripts/ws-print.py /tmp/ecc-gcode/plate_1.gcode --ip "$PRINTER_IP" --mainboard "$PRINTER_MAINBOARD_ID"
+```
+
+Or use the full wrapper with explicit start confirmation:
+
+```bash
+python3 scripts/print-from-link.py /path/to/model.stl --start
 ```
 
 Printer protocol defaults for Centauri Carbon-class printers:
@@ -174,6 +194,7 @@ Correct start-print method:
 - Do not run network scans against the printer.
 - Do not print supplied/downloaded G-code directly.
 - Do not assume a virtual environment can reach printer networking correctly; use system Python for low-level WebSocket helpers if needed.
+- Do not omit `--start` and assume a print has begun; default wrapper behavior is slice-only dry run.
 
 ## Release Checklist
 

@@ -26,6 +26,7 @@ scripts/ws-print.py
 Clone the repository and make scripts executable:
 
 ```bash
+python3 -m pip install -r requirements.txt
 chmod +x scripts/*.py scripts/*.sh
 ```
 
@@ -50,7 +51,7 @@ export FILAMENT_PRESET="Elegoo PLA @ECC.json"
 
 ## Usage
 
-Print from a local file:
+Dry-run slice from a local file. This does not upload or start the printer:
 
 ```bash
 python3 scripts/print-from-link.py /path/to/model.stl
@@ -66,6 +67,12 @@ If an archive contains multiple printable files, choose one explicitly:
 
 ```bash
 python3 scripts/print-from-link.py /path/to/model.zip --preferred "main-part"
+```
+
+Actually upload and start printing by adding the explicit `--start` flag:
+
+```bash
+python3 scripts/print-from-link.py /path/to/model.stl --start
 ```
 
 Slice without uploading:
@@ -85,15 +92,27 @@ Upload/start an already-sliced G-code file:
 - Do not print downloaded third-party G-code directly.
 - The wrapper refuses `.gcode`, `.gc`, and `.bgcode` as downloaded inputs.
 - ZIP extraction rejects unsafe paths and executable/script/G-code contents.
+- Downloads and ZIP extraction have size/file-count limits to reduce ZIP-bomb and disk-fill risk.
 - By default, the wrapper refuses sliced G-code containing `BED_MESH_CALIBRATE`.
 - Avoid aggressive network probing of embedded printer firmware.
+- Use only on a trusted LAN; do not expose printer HTTP/WebSocket ports to the public internet.
+- Confirm the bed is clear, the first layer is supervised, and filament/plate/preset choices match the actual printer setup.
+- The G-code check is a limited guard, not a complete G-code safety audit.
 
 ## Requirements
 
 - macOS with ElegooSlicer installed for the default `slice-cli.sh` configuration
-- Python 3
+- Python 3.10+
 - `requests` Python package for `download-model-link.py`
 - `curl` and `nc` for gentle preflight checks
+
+## Development Checks
+
+```bash
+python3 -m pytest
+python3 -m py_compile scripts/*.py
+bash -n scripts/slice-cli.sh
+```
 
 ## License
 
