@@ -11,6 +11,34 @@ The skill includes helper scripts for:
 - uploading G-code with `/uploadFile/upload`
 - starting a print with a single SDCP `Cmd: 128` WebSocket message
 
+## Architecture
+
+```
+                  ┌─────────────────────┐
+                  │   User / AI Agent   │
+                  └──────────┬──────────┘
+                             │  URL, local file, or Thingiverse link
+                             ▼
+                  ┌─────────────────────┐
+                  │  print-from-link.py │  ← Main orchestrator
+                  │  (dry-run default)  │
+                  └──┬──────┬───────┬───┘
+                     │      │       │
+          ┌──────────▼┐  ┌──▼────┐  ├──────────────┐
+          │ download-  │  │slice- │  │  ws-print.py │
+          │ model-     │  │cli.sh │  │  (upload +   │
+          │ link.py    │  │       │  │   SDCP start)│
+          └────────────┘  └───────┘  └──────┬───────┘
+                                            │
+                                     ┌──────▼───────┐
+                                     │   Printer    │
+                                     │ HTTP + WS    │
+                                     │ :3030        │
+                                     └──────────────┘
+```
+
+**Pipeline flow:** Source → Download/Validate → Select Model → Slice → Verify G-code → Upload → Start Print
+
 ## Files
 
 ```text
@@ -23,7 +51,7 @@ scripts/ws-print.py
 
 ## Setup
 
-Clone the repository and make scripts executable:
+Clone the repository and install dependencies:
 
 ```bash
 python3 -m pip install -r requirements.txt
@@ -98,6 +126,19 @@ Upload/start an already-sliced G-code file:
 - Use only on a trusted LAN; do not expose printer HTTP/WebSocket ports to the public internet.
 - Confirm the bed is clear, the first layer is supervised, and filament/plate/preset choices match the actual printer setup.
 - The G-code check is a limited guard, not a complete G-code safety audit.
+
+## Troubleshooting
+
+| Problem | Possible Cause | Solution |
+|---------|---------------|----------|
+| `Printer HTTP service is not reachable` | Printer off, wrong IP, or firewall | Verify IP, power cycle printer, check LAN connectivity |
+| `WebSocket port 3030 is not reachable` | Printer firmware not ready | Wait 30s after power-on, then retry |
+| `No output gcode produced` | Wrong slicer path or preset | Verify `ELEGOO_SLICER` path; check `elegoo-slicer.log` |
+| `Upload chunk failed: HTTP 4xx` | Printer storage full or busy | Clear printer storage; ensure no print is running |
+| `Printer rejected start command` | Wrong mainboard ID or plate type | Double-check `PRINTER_MAINBOARD_ID` and `PRINTER_PLATFORM_TYPE` |
+| `ZIP contains too many files` | Archive exceeds 5000-file limit | Re-download or manually extract the needed model |
+| `Refusing to print downloaded G-code` | Safety guard working as intended | Download the source STL/3MF/OBJ instead of G-code |
+| `BED_MESH_CALIBRATE` refused | Slicer profile includes calibration | Use `--allow-calibration` if intentional |
 
 ## Requirements
 
