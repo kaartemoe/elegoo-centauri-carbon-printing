@@ -38,7 +38,17 @@ def build_multipart_body(fields: dict[str, str], file_field: str, filename: str,
 
 
 def file_md5(path: Path) -> str:
+    """MD5 hash required by the printer upload protocol (S-File-MD5 field)."""
     h = hashlib.md5()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(CHUNK_SIZE), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def file_sha256(path: Path) -> str:
+    """SHA-256 hash for integrity verification (logged, not sent to printer)."""
+    h = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(CHUNK_SIZE), b""):
             h.update(chunk)
@@ -265,7 +275,9 @@ def main() -> int:
         return 1
 
     printer_filename = args.printer_filename or local_path.name
+    sha256 = file_sha256(local_path)
     print(f"Uploading {local_path} as {printer_filename}...")
+    print(f"  SHA-256: {sha256}", file=sys.stderr)
     transfer_uuid = upload_file(args.ip, args.http_port, local_path, printer_filename)
     print(f"Upload complete (uuid={transfer_uuid}). Sending print command...")
     saw_reply = start_print(args.ip, args.ws_port, args.mainboard, printer_filename, args.plate_type, args.calibration)
