@@ -26,6 +26,8 @@ from typing import Any
 
 import requests
 
+from exceptions import DownloadError, SafetyError, ValidationError
+
 SUPPORTED_SUFFIXES = {".zip", ".stl", ".3mf", ".obj"}
 REJECTED_SUFFIXES = {".gcode", ".gc", ".bgcode", ".exe", ".dmg", ".pkg", ".app", ".sh", ".py", ".js"}
 DEFAULT_JOB_ROOT = Path("/tmp/elegoo-centauri-print")
@@ -75,18 +77,18 @@ def make_job_dir(source: str, root: Path) -> Path:
 
 def validate_source_file(path: Path, max_size: int = DEFAULT_MAX_DOWNLOAD_BYTES) -> None:
     if not path.is_file():
-        raise RuntimeError(f"Not a file: {path}")
+        raise ValidationError(f"Not a file: {path}")
     if path.stat().st_size < 100:
-        raise RuntimeError(f"File is suspiciously small: {path} ({path.stat().st_size} bytes)")
+        raise ValidationError(f"File is suspiciously small: {path} ({path.stat().st_size} bytes)")
     if path.stat().st_size > max_size:
-        raise RuntimeError(f"File exceeds size limit: {path} ({path.stat().st_size} > {max_size} bytes)")
+        raise ValidationError(f"File exceeds size limit: {path} ({path.stat().st_size} > {max_size} bytes)")
     suffix = path.suffix.lower()
     if suffix in REJECTED_SUFFIXES:
-        raise RuntimeError(f"Refusing rejected file type {suffix}: {path}")
+        raise SafetyError(f"Refusing rejected file type {suffix}: {path}")
     if suffix not in SUPPORTED_SUFFIXES:
-        raise RuntimeError(f"Unsupported file type {suffix or '(none)'}: {path}")
+        raise ValidationError(f"Unsupported file type {suffix or '(none)'}: {path}")
     if suffix == ".zip" and not zipfile.is_zipfile(path):
-        raise RuntimeError(f"File has .zip suffix but is not a valid ZIP: {path}")
+        raise ValidationError(f"File has .zip suffix but is not a valid ZIP: {path}")
 
 
 def copy_local_file(source: Path, job_dir: Path, notes: list[str], max_size: int) -> Path:
@@ -124,7 +126,7 @@ def download_url(url: str, job_dir: Path, fallback_name: str, notes: list[str], 
             if chunk:
                 total += len(chunk)
                 if total > max_size:
-                    raise RuntimeError(f"Download exceeds size limit ({max_size} bytes): {url}")
+                    raise DownloadError(f"Download exceeds size limit ({max_size} bytes): {url}")
                 f.write(chunk)
     validate_source_file(dest, max_size=max_size)
     notes.append(f"downloaded {url}")
@@ -163,7 +165,7 @@ def resolve(source: str, job_root: Path, max_size: int = DEFAULT_MAX_DOWNLOAD_BY
     else:
         parsed = urllib.parse.urlparse(source)
         if parsed.scheme not in {"http", "https"}:
-            raise RuntimeError(f"Input is neither an existing file nor an HTTP(S) URL: {source}")
+            raise DownloadError(f"Input is neither an existing file nor an HTTP(S) URL: {source}")
 
         suffix = Path(parsed.path).suffix.lower()
         if suffix in SUPPORTED_SUFFIXES:
@@ -173,7 +175,7 @@ def resolve(source: str, job_root: Path, max_size: int = DEFAULT_MAX_DOWNLOAD_BY
             downloaded = download_url(zip_url, job_dir, "thingiverse-model.zip", notes, max_size=max_size)
             method = "thingiverse-zip"
         else:
-            raise RuntimeError(
+            raise DownloadError(
                 "This public downloader only supports local files, direct downloadable "
                 ".zip/.stl/.3mf/.obj URLs, and simple Thingiverse thing links. "
                 "Download the model archive manually and pass the local path."

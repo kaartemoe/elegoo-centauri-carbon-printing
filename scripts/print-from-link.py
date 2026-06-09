@@ -17,6 +17,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+from exceptions import SafetyError, SliceError, UploadError
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 DOWNLOADER = SCRIPT_DIR / "download-model-link.py"
 SLICER = SCRIPT_DIR / "slice-cli.sh"
@@ -52,10 +54,10 @@ def safe_extract_zip(zip_path: Path, dest: Path, max_extracted_bytes: int = DEFA
             name = info.filename
             target = (dest / name).resolve()
             if target != dest_resolved and not str(target).startswith(str(dest_resolved) + os.sep):
-                raise RuntimeError(f"Unsafe ZIP path: {name}")
+                raise SafetyError(f"Unsafe ZIP path: {name}")
             suffix = Path(name).suffix.lower()
             if suffix in REJECTED_SUFFIXES:
-                raise RuntimeError(f"Refusing archive containing {suffix}: {name}")
+                raise SafetyError(f"Refusing archive containing {suffix}: {name}")
             total_uncompressed += info.file_size
             if total_uncompressed > max_extracted_bytes:
                 raise RuntimeError(f"ZIP uncompressed size exceeds limit ({max_extracted_bytes} bytes)")
@@ -75,7 +77,7 @@ def find_printable_files(root: Path) -> list[Path]:
 def select_model(downloaded: Path, job_dir: Path, preferred: str | None = None, max_extracted_bytes: int = DEFAULT_MAX_EXTRACTED_BYTES, max_zip_files: int = DEFAULT_MAX_ZIP_FILES) -> Path:
     suffix = downloaded.suffix.lower()
     if suffix in {".gcode", ".gc", ".bgcode"}:
-        raise RuntimeError("Refusing to print downloaded G-code. Download source model files only.")
+        raise SafetyError("Refusing to print downloaded G-code. Download source model files only.")
     if suffix in SUPPORTED_MODEL_SUFFIXES:
         return downloaded
     if suffix != ".zip":
@@ -105,10 +107,10 @@ def select_model(downloaded: Path, job_dir: Path, preferred: str | None = None, 
 
 def verify_gcode(gcode: Path, allow_calibration: bool) -> None:
     if not gcode.is_file() or gcode.stat().st_size < 100:
-        raise RuntimeError(f"Slicer did not produce a valid G-code file: {gcode}")
+        raise SliceError(f"Slicer did not produce a valid G-code file: {gcode}")
     text = gcode.read_text(errors="ignore")[:300000]
     if not allow_calibration and "BED_MESH_CALIBRATE" in text:
-        raise RuntimeError("Refusing to print: sliced G-code contains BED_MESH_CALIBRATE")
+        raise SafetyError("Refusing to print: sliced G-code contains BED_MESH_CALIBRATE")
 
 
 def gentle_preflight(ip: str) -> None:

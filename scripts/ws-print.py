@@ -22,6 +22,8 @@ import time
 import uuid
 from pathlib import Path
 
+from exceptions import PrintCommandError, UploadError
+
 DEFAULT_PORT = 3030
 CHUNK_SIZE = 1024 * 1024
 
@@ -77,15 +79,15 @@ def upload_file(host: str, http_port: int, local_path: Path, printer_filename: s
                 response_body = response.read().decode("utf-8", errors="replace")
 
                 if response.status < 200 or response.status >= 300:
-                    raise RuntimeError(f"Upload chunk failed: HTTP {response.status} {response.reason}: {response_body}")
+                    raise UploadError(f"Upload chunk failed: HTTP {response.status} {response.reason}: {response_body}")
 
                 try:
                     payload = json.loads(response_body)
                 except json.JSONDecodeError as exc:
-                    raise RuntimeError(f"Upload chunk returned invalid JSON: {response_body}") from exc
+                    raise UploadError(f"Upload chunk returned invalid JSON: {response_body}") from exc
 
                 if payload.get("code") != "000000" or payload.get("success") is not True:
-                    raise RuntimeError(f"Upload chunk rejected: {payload}")
+                    raise UploadError(f"Upload chunk rejected: {payload}")
 
                 offset += len(chunk)
                 if offset < total_size:
@@ -118,7 +120,7 @@ def ws_handshake(sock: socket.socket, host: str, port: int) -> None:
         if len(response) > 8192:
             break
     if b" 101 " not in response and b"101 Switching Protocols" not in response:
-        raise RuntimeError(f"WebSocket handshake failed: {response[:500]!r}")
+        raise PrintCommandError(f"WebSocket handshake failed: {response[:500]!r}")
 
 
 def send_ws_text(sock: socket.socket, message: str) -> None:
@@ -229,7 +231,7 @@ def start_print(host: str, ws_port: int, mainboard: str, printer_filename: str, 
                 print(reply)
                 failure = response_indicates_failure(reply)
                 if failure:
-                    raise RuntimeError(f"Printer rejected start command: {failure}")
+                    raise PrintCommandError(f"Printer rejected start command: {failure}")
             else:
                 break
         return saw_reply
