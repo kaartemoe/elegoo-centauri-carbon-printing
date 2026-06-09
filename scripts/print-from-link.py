@@ -19,7 +19,8 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DOWNLOADER = SCRIPT_DIR / "download-model-link.py"
-SLICER = SCRIPT_DIR / "slice-cli.sh"
+SLICER_PY = SCRIPT_DIR / "slice-cli.py"
+SLICER_SH = SCRIPT_DIR / "slice-cli.sh"
 WS_PRINT = SCRIPT_DIR / "ws-print.py"
 SUPPORTED_MODEL_SUFFIXES = {".stl", ".3mf", ".obj"}
 REJECTED_SUFFIXES = {".gcode", ".gc", ".bgcode", ".exe", ".dmg", ".pkg", ".app", ".sh", ".py", ".js"}
@@ -191,7 +192,10 @@ def main() -> int:
 
     gcode_out = job_dir / "gcode"
     gcode_out.mkdir(parents=True, exist_ok=True)
-    sliced = run(["bash", str(SLICER), str(model), str(gcode_out)])
+    if SLICER_PY.is_file():
+        sliced = run([sys.executable, str(SLICER_PY), str(model), str(gcode_out)])
+    else:
+        sliced = run(["bash", str(SLICER_SH), str(model), str(gcode_out)])
     if sliced.returncode != 0:
         return sliced.returncode
     gcode = gcode_out / "plate_1.gcode"

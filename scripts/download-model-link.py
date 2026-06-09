@@ -17,6 +17,7 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import time
 import urllib.parse
 import zipfile
@@ -28,7 +29,7 @@ import requests
 
 SUPPORTED_SUFFIXES = {".zip", ".stl", ".3mf", ".obj"}
 REJECTED_SUFFIXES = {".gcode", ".gc", ".bgcode", ".exe", ".dmg", ".pkg", ".app", ".sh", ".py", ".js"}
-DEFAULT_JOB_ROOT = Path("/tmp/elegoo-centauri-print")
+DEFAULT_JOB_ROOT = Path(tempfile.gettempdir()) / "elegoo-centauri-print"
 DEFAULT_MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
 UA = "Mozilla/5.0 (compatible; ElegooCentauriPrintHelper/1.0)"
 
